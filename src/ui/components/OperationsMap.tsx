@@ -9,6 +9,12 @@ import {
   siteRoleLabel,
 } from '../../data/deployment/rules'
 import { TerrainUnderlay } from './TerrainUnderlay'
+import {
+  canShowTargetHypothesis,
+  displayPath,
+  inboundToObject,
+  trackEta,
+} from '../map/trajectoryView'
 
 export type MapViewMode = 'situation' | 'forces'
 
@@ -82,7 +88,118 @@ function shortClass(track: Track): string {
 }
 
 function etaTurns(track: Track): number {
-  return Math.max(1, track.predictedPath.length || 1)
+  return trackEta(track)
+}
+
+function PredictedTrajectories({
+  state,
+  mode,
+  selection,
+}: {
+  state: GameState
+  mode: MapViewMode
+  selection: MapSelection
+}) {
+  if (mode !== 'situation') return null
+
+  const sorted = [...state.tracks].sort((a, b) => a.priority - b.priority)
+
+  return (
+    <g className="map-trajectories" pointerEvents="none">
+      {sorted.map((t) => {
+        if (t.classHypothesis === 'decoy') return null
+        const hops = displayPath(t)
+        if (hops.length < 2) return null
+        const pts = hops
+          .map((id) => state.map.nodes.find((n) => n.id === id))
+          .filter((n): n is NonNullable<typeof n> => Boolean(n))
+        if (pts.length < 2) return null
+
+        const selected = selection?.kind === 'track' && selection.id === t.id
+        const urgent = etaTurns(t) <= 2
+        const focus = selected || urgent
+        const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ')
+        const stroke = urgent ? '#e07050' : selected ? '#f0d878' : '#c4a35a'
+        const next = pts[1]!
+
+        return (
+          <g
+            key={`traj-${t.id}`}
+            className={`map-traj${focus ? ' is-focus' : ''}${urgent ? ' is-urgent' : ''}`}
+          >
+            <path
+              d={d}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={focus ? 2.4 : 1.35}
+              strokeDasharray={focus ? '7 4' : '4 5'}
+              opacity={focus ? 0.92 : 0.42}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Anticipation cue: next hop */}
+            <circle
+              cx={next.x}
+              cy={next.y}
+              r={focus ? 4.5 : 3}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={focus ? 1.4 : 1}
+              opacity={focus ? 0.95 : 0.55}
+            />
+            {focus && (
+              <text
+                x={(pts[0]!.x + next.x) / 2}
+                y={(pts[0]!.y + next.y) / 2 - 6}
+                textAnchor="middle"
+                className="map-traj-label"
+              >
+                →{next.label.replace(/^Коридор\s+/i, '')}
+              </text>
+            )}
+            {focus &&
+              pts.slice(1, -1).map((p) => (
+                <circle key={`${t.id}-${p.id}`} cx={p.x} cy={p.y} r={2.2} fill={stroke} opacity={0.75} />
+              ))}
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+function ObjectRiskHalos({ state, mode }: { state: GameState; mode: MapViewMode }) {
+  if (mode !== 'situation') return null
+  return (
+    <g className="map-object-risk" pointerEvents="none">
+      {state.objects.map((o) => {
+        const n = state.map.nodes.find((x) => x.id === o.nodeId)
+        if (!n) return null
+        const inbound = inboundToObject(state, o.nodeId)
+        if (inbound.length === 0) return null
+        const minEta = inbound[0]!.eta
+        const hot = minEta <= 2
+        return (
+          <g key={`risk-${o.id}`} className={hot ? 'is-hot' : undefined}>
+            <circle
+              cx={n.x}
+              cy={n.y}
+              r={hot ? 34 : 28}
+              fill="none"
+              stroke={hot ? '#e07050' : '#c4a35a'}
+              strokeWidth={hot ? 1.6 : 1.1}
+              strokeDasharray={hot ? '3 3' : '2 4'}
+              opacity={hot ? 0.7 : 0.4}
+              className={hot ? 'object-risk-pulse' : undefined}
+            />
+            <text x={n.x} y={n.y + 40} textAnchor="middle" className="map-risk-badge">
+              риск · {inbound.length} · ETA~{minEta}
+            </text>
+          </g>
+        )
+      })}
+    </g>
+  )
 }
 
 function edgePressure(
@@ -868,7 +985,7 @@ function TrackMarkers({
               }
             }}
           >
-            {tx && mode === 'situation' && !decoy && (
+            {tx && mode === 'situation' && canShowTargetHypothesis(t) && (
               <line
                 x1={0}
                 y1={0}
@@ -876,8 +993,8 @@ function TrackMarkers({
                 y2={tx.y - n.y - oy}
                 stroke={urgent ? '#c45c4a' : '#e8c547'}
                 strokeWidth={1}
-                strokeDasharray="3 3"
-                opacity={0.5}
+                strokeDasharray="2 5"
+                opacity={0.28}
                 pointerEvents="none"
               />
             )}
@@ -949,7 +1066,9 @@ function MapLegend({
   view: { x: number; y: number; w: number; h: number }
 }) {
   const x = view.x + 12
-  const y = compact ? view.y + view.h - 52 : view.y + view.h - 148
+  const y = compact
+    ? view.y + view.h - 52
+    : view.y + view.h - (mode === 'situation' ? 168 : 132)
 
   if (compact) {
     return (
@@ -967,7 +1086,7 @@ function MapLegend({
 
   return (
     <g className="map-legend-box" transform={`translate(${x}, ${y})`}>
-      <rect width="248" height={mode === 'situation' ? 128 : 112} rx="2" fill="#0c1410" fillOpacity="0.94" stroke="#c4a35a" strokeOpacity="0.35" />
+      <rect width="248" height={mode === 'situation' ? 148 : 112} rx="2" fill="#0c1410" fillOpacity="0.94" stroke="#c4a35a" strokeOpacity="0.35" />
       <text x={8} y={16} className="map-legend-title">
         Легенда · {mode === 'situation' ? 'Обстановка' : 'Чем прикрыто'}
       </text>
@@ -977,19 +1096,26 @@ function MapLegend({
           <text x={24} y={35} className="map-legend-item">
             трек · ETA до объекта
           </text>
-          <circle cx={14} cy={48} r={3.5} fill="#7a8a78" />
-          <text x={24} y={51} className="map-legend-item">
-            опознанная ложная (не жечь резерв)
+          <line x1={10} y1={46} x2={28} y2={46} stroke="#c4a35a" strokeWidth={1.6} strokeDasharray="5 3" />
+          <text x={32} y={49} className="map-legend-item">
+            траектория по узлам (туман по %)
           </text>
-          <line x1={10} y1={64} x2={28} y2={64} stroke="#d4a84a" strokeWidth={2.5} strokeDasharray="4 3" />
-          <text x={32} y={67} className="map-legend-item">
+          <circle cx={14} cy={62} r={3.5} fill="#7a8a78" />
+          <text x={24} y={65} className="map-legend-item">
+            ложная · кольцо «риск» у объекта
+          </text>
+          <line x1={10} y1={78} x2={28} y2={78} stroke="#d4a84a" strokeWidth={2.5} strokeDasharray="4 3" />
+          <text x={32} y={81} className="map-legend-item">
             коридор под давлением
           </text>
-          <text x={8} y={88} className="map-legend-item">
-            Объекты: норма → повреждён → критичен → выведен
+          <text x={8} y={100} className="map-legend-item">
+            Клик по треку — маршрут ярче · следующий узел
           </text>
-          <text x={8} y={108} className="map-legend-item">
-            Клик — карточка · drag / +− — вид
+          <text x={8} y={118} className="map-legend-item">
+            Объекты: норма → повреждён → критичен
+          </text>
+          <text x={8} y={136} className="map-legend-item">
+            drag / +− — вид карты
           </text>
         </>
       ) : (
@@ -1181,6 +1307,7 @@ export function OperationsMap({
               />
               <EchelonBelts state={state} mode={mode} selection={selection} onSelect={onSelect} />
               <Corridors state={state} mode={mode} selection={selection} onSelect={onSelect} />
+              <PredictedTrajectories state={state} mode={mode} selection={selection} />
               {mode === 'forces' && (
                 <SensorMarkers
                   state={state}
@@ -1190,6 +1317,7 @@ export function OperationsMap({
                 />
               )}
               <NodeMarkers state={state} selection={selection} onSelect={onSelect} />
+              <ObjectRiskHalos state={state} mode={mode} />
               {deployMode && mode === 'forces' && onDeployNode && (
                 <DeployAnchors state={state} selection={selection} onDeployNode={onDeployNode} />
               )}

@@ -1,5 +1,6 @@
 import { THREAT_LABELS } from '../../domain/constants'
 import type { GameState, PlayerTrackIntent } from '../../domain/types'
+import { routeHint, trackEta } from '../map/trajectoryView'
 
 type Props = {
   state: GameState
@@ -45,6 +46,11 @@ export function TrackDesk({ state, onSetIntent }: Props) {
                     ? 'класс неизвестен'
                     : THREAT_LABELS[t.classHypothesis]}{' '}
                   · {node?.label ?? t.currentNodeId} · приор. {Math.round(t.priority)}
+                </div>
+                <div className="track-meta track-route">
+                  {t.classHypothesis === 'decoy'
+                    ? 'маршрут не тратить — ложная'
+                    : `ETA ~${trackEta(t)} · ${routeHint(state, t)}`}
                 </div>
                 <div className="track-meta">Назначено: {layer?.name ?? '—'}</div>
                 <label className="track-intent">

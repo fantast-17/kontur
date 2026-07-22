@@ -4,6 +4,7 @@ import { objectLossState } from '../../domain/objectStatus'
 import type { GameState, LayerCategory, PlayerTrackIntent } from '../../domain/types'
 import type { MapSelection } from './OperationsMap'
 import { LAYER_FORCE_NOTES, SENSOR_FORCE_NOTE } from '../../data/deployment/forcePackage'
+import { inboundToObject, routeHint, trackEta } from '../map/trajectoryView'
 
 type Props = {
   state: GameState
@@ -51,7 +52,7 @@ export function MapInspector({ state, selection, onClose, onSetIntent, deployMod
     if (!t) return null
     const node = state.map.nodes.find((n) => n.id === t.currentNodeId)
     const layer = state.layers.find((l) => l.id === t.assignedLayerId)
-    const eta = Math.max(1, t.predictedPath.length || 1)
+    const eta = trackEta(t)
     const selectValue =
       t.playerIntent === 'skip'
         ? 'skip'
@@ -77,6 +78,7 @@ export function MapInspector({ state, selection, onClose, onSetIntent, deployMod
         <ul className="map-inspector-facts">
           <li>Узел: {node?.label ?? t.currentNodeId}</li>
           <li>ETA ~{eta} ход.</li>
+          <li>Маршрут: {routeHint(state, t)}</li>
           <li>Приоритет: {Math.round(t.priority)}</li>
           <li>Назначено: {layer?.name ?? '—'}</li>
         </ul>
@@ -112,6 +114,8 @@ export function MapInspector({ state, selection, onClose, onSetIntent, deployMod
     const loss = objectLossState(o.damageState)
     const ground = state.consequences.filter((c) => c.objectId === o.id)
     const node = state.map.nodes.find((n) => n.id === o.nodeId)
+    const inbound = inboundToObject(state, o.nodeId)
+    const nearest = inbound[0]
 
     return (
       <aside className="map-inspector" aria-label="Карточка объекта">
@@ -131,6 +135,11 @@ export function MapInspector({ state, selection, onClose, onSetIntent, deployMod
           <li>Узел: {node?.label ?? o.nodeId}</li>
           <li>Критичность: {Math.round(o.criticality)}</li>
           <li>Повреждение: {Math.round(o.damageState)}%</li>
+          <li>
+            {inbound.length === 0
+              ? 'Входящих треков нет'
+              : `На подходе: ${inbound.length} · ближайший ETA ~${nearest!.eta} (${nearest!.track.id.replace('trk_', 'T-')})`}
+          </li>
           <li>{loss.meaning}</li>
           {ground.length > 0 && <li>На земле: {ground.map((g) => g.kind).join(', ')}</li>}
         </ul>
