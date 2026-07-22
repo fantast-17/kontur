@@ -23,6 +23,17 @@ C:\Users\rusta\Documents\Документы\Интеллектуальный с�
 Петля: Титул → Параметры партии → Развёртывание → Observe/Assess/Decide/Execute → Debrief.
 
 ═══════════════════════════════════════
+ПУБЛИКАЦИЯ / РЕПОЗИТОРИЙ
+═══════════════════════════════════════
+- GitHub: https://github.com/fantast-17/kontur (публичный; аккаунт fantast-17).
+- Игра для тестеров: https://fantast-17.github.io/kontur/
+- Деплой: ветка gh-pages (legacy Pages). После UI-правок: build с GITHUB_PAGES=true и force-push dist в gh-pages; main тоже пушить.
+- Vite base: process.env.GITHUB_PAGES === 'true' ? '/kontur/' : '/' (vite.config.ts).
+- Workflow .github/workflows/deploy-pages.yml есть, но job deploy иногда зависает в очереди — надёжный путь сейчас gh-pages branch.
+- Локально: git init уже есть; gh CLI портативно в %LOCALAPPDATA%\Programs\gh\bin (scopes: repo, workflow, …).
+- Аккаунт GitHub с trade-controls: приватные репо ограничены; публичные + Pages доступны. Не затирать репо tsekh-fantastiki — это другой проект.
+
+═══════════════════════════════════════
 УЖЕ СДЕЛАНО (не откатывать без причины)
 ═══════════════════════════════════════
 
@@ -50,18 +61,26 @@ C:\Users\rusta\Documents\Документы\Интеллектуальный с�
 - Паника recover+hold_last_chance без surge/long: сжатие стола, штраф дальности.
 - Урок 3: priority_identify даёт +0.18 к classify и −16 к порогу skip decoy.
 - Пороги целостности: L0=72%, L1=82%, L2=75%, L3=76%.
-- Skilled deploy (скрипты): medium NW+NE; AFK default оставляет SE-дыру.
-- L0 t11: count 5 / density 74; intercept floor 0.43; manual skilled в battery.
-- Проверка: npx tsx scripts/balance-battery.mts (цель 21/21 hard + soft env), также lesson-balance / skilled-play / smoke. Хелпер: scripts/lib/playtest.ts.
-- Открыто: seed# хвост ~1/8 на L0 skilled; UX деплоя; дебриф↔лог приказов.
+- Skilled deploy (скрипты): long N+W, medium NW+NE, acoustic@NE; AFK default оставляет SE-дыру.
+- L0 t11: count 5 / densityHint 74; intercept floor 0.43 (chances.ts); adaptive recover в battery с maxDmg≥45.
+- Manual skilled: force_layer + auto_fill_rest/priority_long/recover; AFK manual без intents проигрывает.
+- Проверка: npx tsx scripts/balance-battery.mts (≈22 checks: 21 hard + soft env; seeds rules ≥7/8, manual ≥4/5), также lesson-balance / skilled-play / smoke.
+- Хелпер автопрогонов: scripts/lib/playtest.ts.
+
+### Антиципация / траектории (UI, без смены боевой математики)
+- src/ui/map/trajectoryView.ts — displayPath (туман по confidence), routeHint, inboundToObject, canShowTargetHypothesis.
+- OperationsMap («Обстановка»): пунктир по узлам графа; focus на выбранном/срочном; кольцо «риск·N·ETA» у объектов.
+- Прямой луч к цели — только при уверенной гипотезе (не unknown/decoy, confidence≥55); иначе опора на узловой маршрут.
+- TrackDesk / MapInspector: ETA + «далее: …»; у объекта — входящие треки и ближайший ETA.
+- Не кормить усечённый displayPath в priority/C2 без battery.
 
 ### Дебриф и карта (полировка)
 - Debrief: исход+причина, воронка с −% на звеньях, метры контура + когнитивные теги, вывод по scenario.id.
-- Карта: decoy-треки приглушены, «Посл. шанс», vignette, обновлённая легенда.
+- Карта: decoy-треки приглушены, «Посл. шанс», vignette, легенда (в т.ч. траектории).
 
 ### Легенда ресурсов развёртывания
-- src/data/deployment/forcePackage.ts — событийный/исторический подтекст «сменного пакета».
-- DeployGuide: блок «Пакет сил на эту смену» (почему 1–2 слота, 4 сенсора, резерв/C2; сноски урока).
+- src/data/deployment/forcePackage.ts — событийный/исторический подтекст «сменного пакета»; medium why упоминает СВ-коридор.
+- DeployGuide: блок «Пакет сил на эту смену».
 - Подсказки в rules.ts, MapInspector, лог старта миссии.
 
 ═══════════════════════════════════════
@@ -81,16 +100,21 @@ src/data/doctrines/presets.ts
 src/data/orders/catalog.ts
 src/data/deployment/rules.ts
 src/data/deployment/forcePackage.ts
+src/ui/map/trajectoryView.ts
 src/ui/components/DeployGuide.tsx
 src/ui/components/OperationsMap.tsx
 src/ui/components/TerrainUnderlay.tsx
 src/ui/components/Debrief.tsx
 src/ui/components/MapInspector.tsx
+src/ui/components/TrackDesk.tsx
 src/ui/components/ForcesRoster.tsx
+scripts/lib/playtest.ts
 scripts/balance-battery.mts
 scripts/lesson-balance.mts
 scripts/skilled-play.mts
 scripts/smoke-gameplay.mts
+vite.config.ts
+.github/workflows/deploy-pages.yml
 docs/GAMEDESIGN.md
 
 ═══════════════════════════════════════
@@ -100,18 +124,21 @@ docs/GAMEDESIGN.md
 
 1. Сжатие/оптимизация PNG титульной мозаики (src/assets/title/).
 2. Более глубокое визуальное согласование ортофото-карты с титульной эстетикой.
-3. UX развёртывания: инструкция сверху всё ещё занимает много вертикали — можно сжать шаги, оставив «Пакет сил» читаемым; проверить на узких экранах.
-4. Ручной режим (manual): skilled manual есть в battery (≥4/5 seeds); дальше — обучение/UX и урок 1–3 manual.
-5. Seed-устойчивость: L0 skilled rules ≥7/8; редкий хвост (~seed#7 critical) ещё допустим.
-6. Дебриф: можно связать выводы с конкретными приказами/апгрейдами игрока по логу (сейчас — воронка + сценарий + компетенция).
+3. UX развёртывания: инструкция сверху занимает много вертикали — сжать шаги, «Пакет сил» оставить читаемым; узкие экраны.
+4. Manual: battery есть; дальше UX/обучение и уроки 1–3 в manual.
+5. Seed-хвост L0 skilled (~1/8, напр. seed#7 critical) — допустим; не чинить ценой AFK-побед.
+6. Дебриф↔лог приказов/апгрейдов игрока (сейчас воронка + сценарий + компетенция).
 7. Копирайт/онбординг: короткая «шпаргалка командира» между setup и деплоем (опционально).
-8. Регрессии: любое изменение баланса — сначала balance-battery + lesson-balance; не чинить «сложность» ценой AFK-победы на Уроке 0.
+8. Траектории: при желании — развилки/ложная гипотеза маршрута, не только truncate по %; не ломать battery.
+9. Деплой: стабилизировать Actions Pages или оставить gh-pages; после заметных UI-правок обновлять https://fantast-17.github.io/kontur/
+10. Регрессии баланса: сначала balance-battery + lesson-balance; AFK на Уроке 0 не должен побеждать.
 
 Копирайт и тон:
 - «командир», не «ЛПР»; «от дронов», не «от БПЛА» в подзаголовке титула.
 - Контур > железо; туман войны; приказы, не слайдеры.
 
 После существенных геймдизайн-решений обновляй docs/GAMEDESIGN.md.
+После публикации UI — пушь main и обновляй gh-pages (GITHUB_PAGES=true).
 
 Дальше в этом чате делаем: [СЮДА ЗАДАЧУ]
 ```
@@ -119,7 +146,8 @@ docs/GAMEDESIGN.md
 ---
 
 ### Как пользоваться
-1. Новый Agent-чат в том же workspace.  
-2. Вставьте блок выше.  
+1. Новый Agent-чат в том же workspace (`zone-shield-sim`).  
+2. Вставьте блок выше целиком.  
 3. Замените `[СЮДА ЗАДАЧУ]` одной конкретной целью.  
-4. При смене договорённостей сначала правьте `GAMEDESIGN.md`, потом этот бриф.
+4. При смене договорённостей сначала правьте `GAMEDESIGN.md`, потом этот бриф.  
+5. Если нужен свежий билд для друзей — явно попросите агента обновить GitHub Pages.
